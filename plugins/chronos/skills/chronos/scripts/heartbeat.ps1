@@ -959,11 +959,14 @@ function Merge-InspectorOutput {
     $completeRequested = $coverage -match '^(complete|observed)$'
     $requiredGuardianFields = @('approvalReviewTurnsObserved', 'approvalReviewsPerHour', 'approvalReviewTurnShare', 'approvalReviewerMainInputRatio', 'approvalRepeatedRequests', 'approvalRepeatedPrefixRequests', 'approvalPersistenceRetries', 'nestedReviewerSessionsObserved')
     $requiredPresent = @($requiredGuardianFields | Where-Object { -not $fields.Contains($_) }).Count -eq 0
-    $requiredValid = $null -ne $reviewCount -and $null -ne $reviewsPerHour -and $reviewsPerHour -ge 0 -and $reviewsPerHour -le 1000000000 -and
+    $rateUnavailable = $fields.Contains('approvalReviewsPerHour') -and [string]$fields.approvalReviewsPerHour -eq 'unknown' -and $reviewCount -eq 0 -and [string]$fields.approvalReviewObservation -eq 'not_observed_in_window'
+    $otherRequiredValid = $null -ne $reviewCount -and
       $null -ne $turnShare -and $turnShare -ge 0 -and $turnShare -le 100 -and
       $null -ne $inputRatio -and $inputRatio -ge 0 -and $inputRatio -le 1000000000 -and
       @($repeatValues | Where-Object { $null -ne $_ }).Count -eq 3 -and $null -ne $nested
-    if ($completeRequested -and (-not $requiredPresent -or -not $requiredValid)) { throw 'heartbeat_inspector_input_invalid' }
+    $rateValid = $null -ne $reviewsPerHour -and $reviewsPerHour -ge 0 -and $reviewsPerHour -le 1000000000
+    $requiredValid = $otherRequiredValid -and $rateValid
+    if ($completeRequested -and (-not $requiredPresent -or -not $otherRequiredValid -or (-not $rateValid -and -not $rateUnavailable))) { throw 'heartbeat_inspector_input_invalid' }
     if ($null -ne $turnShare -and $turnShare -gt 1 -and $turnShare -le 100) { $turnShare = $turnShare / 100.0 }
     $inputShare = if ($null -ne $inputRatio -and $inputRatio -ge 0 -and $inputRatio -le 1000000000) { $inputRatio / (1.0 + $inputRatio) } else { $null }
     $validRepeatValues = @($repeatValues | Where-Object { $null -ne $_ })
