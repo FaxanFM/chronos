@@ -693,6 +693,21 @@ try {
   $malformedMetricResult = [pscustomobject]@{ ExitCode = $( $o = @(& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $wrapper -Action heartbeat -HeartbeatInputPath $adapterInput1 -HeartbeatInspectorOutputPath $malformedInspectorMetric -HeartbeatInspectorAuthorized -HeartbeatStatePath $adapter.State 2>&1); $LASTEXITCODE ); Output = $o; Text = ($o -join "`n") }
   Assert-FailedSafely $malformedMetricResult 'heartbeat_inspector_input_invalid' 'Complete Inspector evidence with a malformed required numeric metric.'
   Assert-True (-not (Test-Path -LiteralPath $adapter.State)) 'Malformed Inspector metric created normalized Heartbeat state.'
+  $noReviews = New-Case 'inspector-no-reviews'
+  $noReviewsInspector = Join-Path $noReviews.Path 'inspector.txt'
+  $noReviewsInput = Join-Path $noReviews.Path 'snapshot.json'
+  $noReviewsText = (Get-Content -Raw -LiteralPath $inspector1).Replace('approvalReviewsPerHour=2', 'approvalReviewsPerHour=unknown').Replace('approvalReviewTurnsObserved=2', 'approvalReviewTurnsObserved=0').Replace('approvalReviewCoverage=complete', 'approvalReviewCoverage=complete approvalReviewObservation=not_observed_in_window')
+  [IO.File]::WriteAllText($noReviewsInspector, $noReviewsText, [Text.UTF8Encoding]::new($false))
+  Copy-Item -LiteralPath $adapterInput1 -Destination $noReviewsInput
+  $noReviewsResult = [pscustomobject]@{ ExitCode = $( $o = @(& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $wrapper -Action heartbeat -HeartbeatInputPath $noReviewsInput -HeartbeatInspectorOutputPath $noReviewsInspector -HeartbeatInspectorAuthorized -HeartbeatStatePath $noReviews.State 2>&1); $LASTEXITCODE ); Output = $o; Text = ($o -join "`n") }
+  Assert-Silent $noReviewsResult 'Unavailable review rate with no observed reviews.'
+  $noReviewsStatus = @(& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $wrapper -Action heartbeat -HeartbeatStatePath $noReviews.State 2>&1) -join "`n"
+  Assert-True ($noReviewsStatus -match 'guardian:partial') 'Unavailable review rate must retain partial Guardian coverage.'
+  Assert-True ($noReviewsStatus -notmatch 'guardian:observed') 'Unavailable review rate must not be treated as observed coverage.'
+  $inconsistentInspector = Join-Path $noReviews.Path 'inconsistent.txt'
+  [IO.File]::WriteAllText($inconsistentInspector, $noReviewsText.Replace('approvalReviewTurnsObserved=0', 'approvalReviewTurnsObserved=2'), [Text.UTF8Encoding]::new($false))
+  $inconsistentResult = [pscustomobject]@{ ExitCode = $( $o = @(& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $wrapper -Action heartbeat -HeartbeatInputPath $noReviewsInput -HeartbeatInspectorOutputPath $inconsistentInspector -HeartbeatInspectorAuthorized -HeartbeatStatePath $noReviews.State 2>&1); $LASTEXITCODE ); Output = $o; Text = ($o -join "`n") }
+  Assert-FailedSafely $inconsistentResult 'heartbeat_inspector_input_invalid' 'Unavailable rate with observed reviews.'
   $malformedInspectorRepeats = Join-Path $adapter.Path 'inspector-malformed-repeats.txt'
   $malformedRepeatText = (Get-Content -Raw -LiteralPath $inspector1).Replace('approvalRepeatedRequests=0', 'approvalRepeatedRequests=invalid').Replace('approvalRepeatedPrefixRequests=0', 'approvalRepeatedPrefixRequests=invalid').Replace('approvalPersistenceRetries=0', 'approvalPersistenceRetries=invalid')
   [IO.File]::WriteAllText($malformedInspectorRepeats, $malformedRepeatText, [Text.UTF8Encoding]::new($false))
